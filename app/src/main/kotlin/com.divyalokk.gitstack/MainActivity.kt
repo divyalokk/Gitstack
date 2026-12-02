@@ -6,27 +6,48 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,32 +55,48 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,11 +127,13 @@ class MainActivity : ComponentActivity() {
 private data class NavItem(val label: String, val icon: ImageVector)
 
 private val navItems = listOf(
-    NavItem("Files", Icons.Default.Home),
-    NavItem("Editor", Icons.Default.Edit),
-    NavItem("Git", Icons.Default.Share),
-    NavItem("Settings", Icons.Default.Settings)
+    NavItem("Files", Icons.Outlined.Folder),
+    NavItem("Editor", Icons.Outlined.Code),
+    NavItem("Git", Icons.Outlined.AccountTree),
+    NavItem("Settings", Icons.Outlined.Settings)
 )
+
+private const val EDITOR_PAGE = 1
 
 private enum class InputKind(val title: String, val label: String, val action: String) {
     NEW_FILE("New file", "File name (e.g. main.kt)", "Create"),
@@ -116,14 +155,118 @@ private fun AppFab(icon: ImageVector, description: String, onClick: () -> Unit) 
     }
 }
 
+private fun indexAt(x: Float, width: Int): Int {
+    if (width <= 0) return 0
+    return (x / (width.toFloat() / navItems.size)).toInt().coerceIn(0, navItems.size - 1)
+}
+
+/**
+ * Telegram-style bottom bar: a pill slides under the tabs while the pager moves, and the bar itself
+ * can be tapped or dragged sideways to scrub between tabs.
+ */
+@Composable
+private fun SlidingBottomBar(pagerState: PagerState, onSelect: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        color = scheme.surfaceContainer,
+        tonalElevation = 2.dp,
+        shadowElevation = 6.dp
+    ) {
+        BoxWithConstraints(
+            Modifier
+                .navigationBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .height(60.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { o -> onSelect(indexAt(o.x, size.width)) }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { o -> onSelect(indexAt(o.x, size.width)) }
+                    ) { change, _ ->
+                        change.consume()
+                        onSelect(indexAt(change.position.x, size.width))
+                    }
+                }
+        ) {
+            val itemWidth = maxWidth / navItems.size
+            // Sliding pill; position is read inside the offset lambda so only layout re-runs per frame.
+            Box(
+                Modifier
+                    .offset {
+                        val pos = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        IntOffset((itemWidth.toPx() * pos).roundToInt(), 0)
+                    }
+                    .width(itemWidth)
+                    .fillMaxHeight()
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(scheme.primaryContainer)
+            )
+            Row(Modifier.fillMaxSize()) {
+                val pos = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                navItems.forEachIndexed { index, item ->
+                    val f = (1f - abs(pos - index)).coerceIn(0f, 1f)
+                    val tint = lerp(scheme.onSurfaceVariant, scheme.onPrimaryContainer, f)
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                selected = f > 0.5f
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            item.icon,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.graphicsLayer {
+                                val s = 1f + 0.12f * f
+                                scaleX = s
+                                scaleY = s
+                            }
+                        )
+                        Text(
+                            item.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (f > 0.5f) FontWeight.SemiBold else FontWeight.Normal,
+                            color = tint
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddAction(icon: ImageVector, text: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(text) },
+        leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(onClick = onClick)
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Home(vm: AppViewModel = viewModel()) {
-    var selectedIndex by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState { navItems.size }
+    val scope = rememberCoroutineScope()
+    val focus: FocusManager = LocalFocusManager.current
+    val selectedIndex = pagerState.currentPage
     var showAdd by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf<InputKind?>(null) }
     var repoMenu by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+
+    fun goTo(index: Int) {
+        if (index != pagerState.targetPage) scope.launch { pagerState.animateScrollToPage(index) }
+    }
 
     LaunchedEffect(vm.message) {
         vm.message?.let {
@@ -132,12 +275,17 @@ fun Home(vm: AppViewModel = viewModel()) {
         }
     }
 
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerState.settledPage == 2) vm.refreshGit()
+    }
+
+    // Drop focus (and the keyboard) once the editor has been left.
     LaunchedEffect(selectedIndex) {
-        if (selectedIndex == 2) vm.refreshGit()
+        if (selectedIndex != EDITOR_PAGE) focus.clearFocus()
     }
 
     BackHandler(enabled = selectedIndex == 0 && vm.canGoUp) { vm.goUp() }
-    BackHandler(enabled = selectedIndex != 0) { selectedIndex = 0 }
+    BackHandler(enabled = selectedIndex != 0) { goTo(0) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -169,7 +317,7 @@ fun Home(vm: AppViewModel = viewModel()) {
                                     onClick = {
                                         repoMenu = false
                                         vm.selectRepo(r)
-                                        selectedIndex = 0
+                                        goTo(0)
                                     }
                                 )
                             }
@@ -182,7 +330,7 @@ fun Home(vm: AppViewModel = viewModel()) {
                     }
                     IconButton(onClick = {
                         vm.toggleSearch()
-                        selectedIndex = 0
+                        goTo(0)
                     }) {
                         Icon(Icons.Default.Search, contentDescription = "Search")
                     }
@@ -194,37 +342,27 @@ fun Home(vm: AppViewModel = viewModel()) {
                 )
             )
         },
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                navItems.forEachIndexed { index, item ->
-                    NavigationBarItem(
-                        selected = selectedIndex == index,
-                        onClick = { selectedIndex = index },
-                        icon = { Icon(item.icon, contentDescription = item.label) },
-                        label = { Text(item.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primary,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-                }
-            }
-        },
+        bottomBar = { SlidingBottomBar(pagerState) { goTo(it) } },
         floatingActionButton = {
-            when (selectedIndex) {
-                0 -> AppFab(Icons.Default.Add, "Add") { showAdd = true }
-                1 -> {
-                    if (vm.openFile != null) AppFab(Icons.Default.Check, "Save") { vm.save() }
-                }
-                2 -> {
-                    if (vm.currentRepo != null) {
-                        AppFab(Icons.Default.Check, "Commit") { input = InputKind.COMMIT }
+            AnimatedContent(
+                targetState = selectedIndex,
+                transitionSpec = {
+                    (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut())
+                },
+                label = "fab"
+            ) { page ->
+                when (page) {
+                    0 -> AppFab(Icons.Default.Add, "Add") { showAdd = true }
+                    1 -> {
+                        if (vm.openFile != null) AppFab(Icons.Default.Check, "Save") { vm.save() }
                     }
+                    2 -> {
+                        if (vm.currentRepo != null) {
+                            AppFab(Icons.Default.Check, "Commit") { input = InputKind.COMMIT }
+                        }
+                    }
+                    else -> {}
                 }
-                else -> {}
             }
         }
     ) { padding ->
@@ -236,16 +374,28 @@ fun Home(vm: AppViewModel = viewModel()) {
                 .imePadding()
         ) {
             if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Box(Modifier.fillMaxSize()) {
-                when (selectedIndex) {
-                    0 -> FilesScreen(vm, onFileOpened = { selectedIndex = 1 })
-                    2 -> GitScreen(vm)
-                    3 -> SettingsScreen(vm)
-                    else -> Unit
-                }
-                // The editor stays composed (just hidden) so cursor and scroll position survive tab switches
-                Box(if (selectedIndex == 1) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
-                    EditorScreen(vm)
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                // Keep every tab composed so the editor keeps its cursor and scroll position.
+                beyondViewportPageCount = navItems.size,
+                // The code editor scrolls sideways itself, so swiping away from it is left to the bar.
+                userScrollEnabled = selectedIndex != EDITOR_PAGE
+            ) { page ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val off = abs(pagerState.currentPage - page + pagerState.currentPageOffsetFraction)
+                            alpha = 1f - 0.4f * off.coerceIn(0f, 1f)
+                        }
+                ) {
+                    when (page) {
+                        0 -> FilesScreen(vm, onFileOpened = { goTo(EDITOR_PAGE) })
+                        1 -> EditorScreen(vm)
+                        2 -> GitScreen(vm)
+                        else -> SettingsScreen(vm)
+                    }
                 }
             }
         }
@@ -264,24 +414,45 @@ fun Home(vm: AppViewModel = viewModel()) {
         )
     }
 
+    vm.diffView?.let { d ->
+        DiffDialog(view = d, onClose = { vm.closeDiff() })
+    }
+
+    vm.conflictFile?.let { f ->
+        ConflictDialog(
+            fileName = f.name,
+            segments = vm.conflictSegments,
+            onApply = { vm.applyConflict(it) },
+            onClose = { vm.closeConflict() }
+        )
+    }
+
     if (showAdd) {
         val hasRepo = vm.currentRepo != null
-        AlertDialog(
-            onDismissRequest = { showAdd = false },
-            title = { Text("Add") },
-            text = {
-                Column {
-                    if (hasRepo) {
-                        TextButton(onClick = { showAdd = false; input = InputKind.NEW_FILE }) { Text("New file") }
-                        TextButton(onClick = { showAdd = false; input = InputKind.NEW_FOLDER }) { Text("New folder") }
+        ModalBottomSheet(onDismissRequest = { showAdd = false }) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                Text(
+                    "Add",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                )
+                if (hasRepo) {
+                    AddAction(Icons.Outlined.Description, "New file") {
+                        showAdd = false; input = InputKind.NEW_FILE
                     }
-                    TextButton(onClick = { showAdd = false; input = InputKind.CLONE }) { Text("Clone repository") }
-                    TextButton(onClick = { showAdd = false; input = InputKind.NEW_REPO }) { Text("New repository") }
+                    AddAction(Icons.Outlined.CreateNewFolder, "New folder") {
+                        showAdd = false; input = InputKind.NEW_FOLDER
+                    }
                 }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
-        )
+                AddAction(Icons.Outlined.CloudDownload, "Clone repository") {
+                    showAdd = false; input = InputKind.CLONE
+                }
+                AddAction(Icons.Outlined.AccountTree, "New repository") {
+                    showAdd = false; input = InputKind.NEW_REPO
+                }
+            }
+        }
     }
 
     input?.let { kind ->
@@ -293,15 +464,15 @@ fun Home(vm: AppViewModel = viewModel()) {
         ) { value ->
             input = null
             when (kind) {
-                InputKind.NEW_FILE -> vm.createFile(value) { selectedIndex = 1 }
+                InputKind.NEW_FILE -> vm.createFile(value) { goTo(EDITOR_PAGE) }
                 InputKind.NEW_FOLDER -> vm.createFolder(value)
                 InputKind.CLONE -> {
                     vm.cloneRepo(value)
-                    selectedIndex = 0
+                    goTo(0)
                 }
                 InputKind.NEW_REPO -> {
                     vm.initRepo(value)
-                    selectedIndex = 0
+                    goTo(0)
                 }
                 InputKind.COMMIT -> vm.commit(value)
             }

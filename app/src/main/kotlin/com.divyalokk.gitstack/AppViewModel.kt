@@ -13,6 +13,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** A diff to show in the full-screen viewer (a file change or a whole commit). */
+data class DiffView(val title: String, val text: String, val subtitle: String = "")
+
+/** One matching line of a whole-project text search; [line] is 1-based. */
+data class SearchHit(val file: File, val path: String, val line: Int, val text: String)
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val git = GitManager()
@@ -51,6 +57,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var searchQuery by mutableStateOf("")
 
+    /** Files kept open as editor tabs; [openFile] is the active one. */
+    var tabs by mutableStateOf<List<File>>(emptyList())
+        private set
+    /** 1-based line the editor should scroll to once (set when opening a search hit). */
+    var jumpLine by mutableStateOf<Int?>(null)
+        private set
+    var diffView by mutableStateOf<DiffView?>(null)
+        private set
+    var conflictFile by mutableStateOf<File?>(null)
+        private set
+    var conflictSegments by mutableStateOf<List<Segment>>(emptyList())
+        private set
+    /** True when the search box searches inside every file of the repository instead of file names. */
+    var contentSearch by mutableStateOf(false)
+        private set
+    var hits by mutableStateOf<List<SearchHit>>(emptyList())
+        private set
+    var searching by mutableStateOf(false)
+        private set
+    private var searchJob: Job? = null
+
     /** Latest text in the editor (not Compose state on purpose: updated on every keystroke). */
     var editorText: String = ""
         private set
@@ -74,7 +101,77 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleSearch() {
         searchVisible = !searchVisible
-        if (!searchVisible) searchQuery = ""
+        if (!searchVisible) {
+            searchQuery = ""
+            searchJob?.cancel()
+            hits = emptyList()
+            searching = false
+        }
+    }
+
+    fun updateSearch(q: String) {
+        searchQuery = q
+        if (contentSearch) scheduleSearch()
+    }
+
+    fun useContentSearch(on: Boolean) {
+        contentSearch = on
+        if (on) scheduleSearch() else {
+            searchJob?.cancel()
+            hits = emptyList()
+            searching = false
+        }
+    }
+
+    private fun scheduleSearch() {
+        searchJob?.cancel()
+        val repo = currentRepo
+        val q = searchQuery.trim()
+        if (repo == null || q.isEmpty()) {
+            hits = emptyList()
+            searching = false
+            return
+        }
+        searchJob = viewModelScope.launch {
+            searching = true
+            delay(300) // wait for the user to stop typing
+            val found = withContext(Dispatchers.IO) { searchRepo(repo, q) }
+            hits = found
+            searching = false
+        }
+    }
+
+    /** Case-insensitive text search through every readable file of the repository (max 300 hits). */
+    private fun searchRepo(repo: File, query: String): List<SearchHit> {
+        val out = ArrayList<SearchHit>()
+        val skipDirs = setOf(".git", "node_modules", "build", ".gradle", ".idea")
+        for (f in repo.walkTopDown().onEnter { it.name !in skipDirs }) {
+            if (out.size >= MAX_HITS) break
+            if (!f.isFile || f.length() > 1_000_000L || isImageFile(f)) continue
+            val text = try { f.readText() } catch (e: Exception) { continue }
+            if (text.contains('\u0000')) continue
+            var n = 0
+            for (line in text.lineSequence()) {
+                n++
+                if (line.contains(query, ignoreCase = true)) {
+                    out += SearchHit(f, f.relativeTo(repo).path, n, line.trim().take(160))
+                    if (out.size >= MAX_HITS) break
+                }
+            }
+        }
+        return out
+    }
+
+    /** Opens [file] in the editor and scrolls to [line] (used by project search results). */
+    fun openAt(file: File, line: Int, onOpened: () -> Unit = {}) {
+        open(file) {
+            jumpLine = line
+            onOpened()
+        }
+    }
+
+    fun consumeJump() {
+        jumpLine = null
     }
 
     fun setTheme(mode: ThemeMode) {
@@ -104,8 +201,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         flushSync() // never lose unsaved edits when switching repositories
         currentRepo = dir
         currentDir = dir
+        tabs = emptyList()
         clearEditor()
         searchQuery = ""
+        hits = emptyList()
         state.edit().putString("last", dir.name).apply()
         refreshEntries()
         refreshGit()
@@ -238,6 +337,7 @@ button {
                 currentDir = null
                 entries = emptyList()
                 gitInfo = null
+                tabs = emptyList()
                 clearEditor()
                 repos.firstOrNull()?.let { selectRepo(it) }
             }
@@ -315,6 +415,8 @@ button {
         if (open != null && (open == file || open.absolutePath.startsWith(file.absolutePath + File.separator))) {
             clearEditor()
         }
+        tabs = tabs.filterNot { it == file || it.absolutePath.startsWith(file.absolutePath + File.separator) }
+        if (openFile == null) tabs.firstOrNull()?.let { open(it) }
         refreshEntries()
         refreshGit()
     }
@@ -339,9 +441,23 @@ button {
                     fileText = text
                     editorText = text
                     dirty = false
+                    if (file !in tabs) tabs = tabs + file
                     onOpened()
                 }
             }
+        }
+    }
+
+    /** Closes one editor tab; the neighbouring tab becomes active if the closed one was. */
+    fun closeTab(file: File) {
+        val idx = tabs.indexOf(file)
+        if (idx < 0) return
+        val wasActive = file == openFile
+        if (wasActive) flushSync()
+        tabs = tabs - file
+        if (wasActive) {
+            val next = tabs.getOrNull(idx) ?: tabs.getOrNull(idx - 1)
+            if (next != null) open(next) else clearEditor()
         }
     }
 
@@ -377,6 +493,13 @@ button {
             open == null -> Unit
             open == file -> openFile = target
             open.absolutePath.startsWith(file.absolutePath + File.separator) -> clearEditor()
+        }
+        tabs = tabs.mapNotNull { t ->
+            when {
+                t == file -> target
+                t.absolutePath.startsWith(file.absolutePath + File.separator) -> null
+                else -> t
+            }
         }
         refreshEntries()
         refreshGit()
@@ -417,8 +540,12 @@ button {
     }
 
     private fun reloadOpenFile() {
+        tabs = tabs.filter { it.exists() }
         val f = openFile ?: return
-        if (f.exists()) open(f) else clearEditor()
+        if (f.exists()) open(f) else {
+            clearEditor()
+            tabs.firstOrNull()?.let { open(it) }
+        }
     }
 
     // ---------- Git ----------
@@ -434,14 +561,130 @@ button {
         }
     }
 
+    /** True when something is already staged, so a commit should take only the staged files. */
+    private fun hasStaged(): Boolean = gitInfo?.changes?.any { it.staged } == true
+
     fun commit(msg: String) {
         val repo = currentRepo ?: return
         if (msg.isBlank()) { message = "Commit message required"; return }
         viewModelScope.launch {
             saveIfDirty()
+            val onlyStaged = hasStaged()
             runBusy(onDone = { refreshGit(); refreshEntries() }) {
-                if (git.commit(repo, msg.trim(), credentials)) "Committed" else "Nothing to commit"
+                if (git.commit(repo, msg.trim(), credentials, onlyStaged)) "Committed" else "Nothing to commit"
             }
+        }
+    }
+
+    /** Runs a quick git index operation on IO and refreshes the status (no progress bar flicker). */
+    private fun gitQuick(block: (File) -> Unit) {
+        val repo = currentRepo ?: return
+        viewModelScope.launch {
+            try {
+                saveIfDirty()
+                withContext(Dispatchers.IO) { block(repo) }
+            } catch (e: Exception) {
+                message = e.message ?: "Git error"
+            }
+            refreshGit()
+            refreshEntries()
+        }
+    }
+
+    fun stage(path: String) = gitQuick { git.stage(it, listOf(path)) }
+
+    fun unstage(path: String) = gitQuick { git.unstage(it, listOf(path)) }
+
+    fun stageAll() = gitQuick { git.stageAll(it) }
+
+    fun unstageAll() = gitQuick { git.unstageAll(it) }
+
+    fun discard(change: FileChange) {
+        val repo = currentRepo ?: return
+        val file = File(repo, change.path)
+        viewModelScope.launch {
+            // the editor must not write its old text back over the restored file
+            if (file == openFile) { dirty = false; autosaveJob?.cancel() }
+            try {
+                withContext(Dispatchers.IO) { git.discard(repo, change) }
+                message = "Discarded ${change.path}"
+            } catch (e: Exception) {
+                message = "Could not discard: ${e.message}"
+            }
+            refreshGit()
+            refreshEntries()
+            reloadOpenFile()
+        }
+    }
+
+    fun showDiff(change: FileChange) {
+        val repo = currentRepo ?: return
+        viewModelScope.launch {
+            saveIfDirty()
+            val text = withContext(Dispatchers.IO) {
+                runCatching { git.diffFile(repo, change) }.getOrElse { "Could not load diff: ${it.message}" }
+            }
+            diffView = DiffView(change.path, text, if (change.staged) "Staged changes" else "Unstaged changes")
+        }
+    }
+
+    fun showCommit(c: CommitInfo) {
+        val repo = currentRepo ?: return
+        if (c.fullId.isEmpty()) return
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching { git.commitDiff(repo, c.fullId) }.getOrElse { "Could not load commit: ${it.message}" }
+            }
+            diffView = DiffView(c.message, text, "${c.id} · ${c.author}")
+        }
+    }
+
+    fun closeDiff() {
+        diffView = null
+    }
+
+    // ---------- Merge conflicts ----------
+
+    fun openConflict(path: String) {
+        val repo = currentRepo ?: return
+        val f = File(repo, path)
+        viewModelScope.launch {
+            saveIfDirty()
+            val text = withContext(Dispatchers.IO) { runCatching { f.readText() }.getOrNull() }
+            if (text == null) { message = "Cannot read $path"; return@launch }
+            val segs = parseConflicts(text)
+            if (conflictCount(segs) == 0) {
+                message = "No conflict markers in $path. Stage it to mark it resolved."
+                return@launch
+            }
+            conflictFile = f
+            conflictSegments = segs
+        }
+    }
+
+    fun closeConflict() {
+        conflictFile = null
+        conflictSegments = emptyList()
+    }
+
+    fun applyConflict(choices: List<ConflictChoice>) {
+        val f = conflictFile ?: return
+        val repo = currentRepo ?: return
+        val text = resolveConflicts(conflictSegments, choices)
+        closeConflict()
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    f.writeText(text)
+                    git.stage(repo, listOf(f.relativeTo(repo).path)) // staging marks the conflict resolved
+                }
+                message = "Resolved ${f.name}"
+            } catch (e: Exception) {
+                message = "Could not save: ${e.message}"
+            }
+            refreshGit()
+            refreshEntries()
+            if (f == openFile) reloadOpenFile()
         }
     }
 
@@ -459,8 +702,9 @@ button {
         if (msg.isBlank()) { message = "Commit message required"; return }
         viewModelScope.launch {
             saveIfDirty()
+            val onlyStaged = hasStaged()
             runBusy(onDone = { refreshGit(); refreshEntries() }) {
-                val committed = git.commit(repo, msg.trim(), credentials)
+                val committed = git.commit(repo, msg.trim(), credentials, onlyStaged)
                 val result = git.push(repo, credentials)
                 if (committed) result else "Nothing new to commit. $result"
             }
@@ -525,5 +769,6 @@ button {
 
     private companion object {
         const val MAX_FILE_BYTES = 2_000_000L
+        const val MAX_HITS = 300
     }
 }

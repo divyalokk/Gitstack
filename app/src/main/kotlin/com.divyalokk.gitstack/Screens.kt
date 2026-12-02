@@ -2,6 +2,7 @@ package com.divyalokk.gitstack
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -22,8 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
@@ -72,6 +77,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -303,6 +311,71 @@ private fun FileRow(
     }
 }
 
+/** Results of a whole-project text search; the matched text is highlighted in each snippet. */
+@Composable
+private fun SearchResults(
+    query: String,
+    hits: List<SearchHit>,
+    searching: Boolean,
+    onHit: (SearchHit) -> Unit
+) {
+    val q = query.trim()
+    if (q.isEmpty()) {
+        Text(
+            "Type to search inside every file of this repository",
+            modifier = Modifier.fillMaxWidth().padding(32.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
+    val highlight = MaterialTheme.colorScheme.primaryContainer
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        item {
+            Text(
+                if (searching) "Searching…"
+                else if (hits.isEmpty()) "No results"
+                else "${hits.size}${if (hits.size >= 300) "+" else ""} results",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        items(hits) { h ->
+            Column(
+                Modifier.fillMaxWidth().clickable { onHit(h) }.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    "${h.path}:${h.line}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val idx = h.text.indexOf(q, ignoreCase = true)
+                Text(
+                    buildAnnotatedString {
+                        if (idx < 0) append(h.text) else {
+                            append(h.text.substring(0, idx))
+                            withStyle(SpanStyle(background = highlight, fontWeight = FontWeight.Bold)) {
+                                append(h.text.substring(idx, idx + q.length))
+                            }
+                            append(h.text.substring(idx + q.length))
+                        }
+                    },
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        }
+    }
+}
+
 @Composable
 fun FilesContent(
     title: String,
@@ -316,18 +389,44 @@ fun FilesContent(
     onRename: (FileEntryUi) -> Unit,
     onDelete: (FileEntryUi) -> Unit,
     onDeleteRepo: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentSearch: Boolean = false,
+    hits: List<SearchHit> = emptyList(),
+    searching: Boolean = false,
+    onContentSearchChange: (Boolean) -> Unit = {},
+    onHit: (SearchHit) -> Unit = {}
 ) {
     Column(modifier.fillMaxSize()) {
         if (searchVisible) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Search in this folder") },
-                singleLine = true,
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-            )
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    placeholder = {
+                        Text(if (contentSearch) "Search text in all files" else "Search in this folder")
+                    },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !contentSearch,
+                        onClick = { onContentSearchChange(false) },
+                        label = { Text("File names") }
+                    )
+                    FilterChip(
+                        selected = contentSearch,
+                        onClick = { onContentSearchChange(true) },
+                        label = { Text("Text in project") }
+                    )
+                }
+            }
+        }
+
+        if (searchVisible && contentSearch) {
+            SearchResults(searchQuery, hits, searching, onHit)
+            return@Column
         }
 
         Surface(
@@ -444,7 +543,12 @@ fun FilesScreen(vm: AppViewModel, onFileOpened: () -> Unit, modifier: Modifier =
             canGoUp = vm.canGoUp,
             searchVisible = vm.searchVisible,
             searchQuery = vm.searchQuery,
-            onSearchChange = { vm.searchQuery = it },
+            onSearchChange = { vm.updateSearch(it) },
+            contentSearch = vm.contentSearch,
+            hits = vm.hits,
+            searching = vm.searching,
+            onContentSearchChange = { vm.useContentSearch(it) },
+            onHit = { h -> vm.openAt(h.file, h.line, onFileOpened) },
             onUp = { vm.goUp() },
             onOpen = { e ->
                 val f = e.file
@@ -520,6 +624,65 @@ fun EditorHeader(name: String, dirty: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
+/** Row of open files; tap to switch, X to close. */
+@Composable
+fun EditorTabs(
+    tabs: List<File>,
+    active: File?,
+    dirty: Boolean,
+    onSelect: (File) -> Unit,
+    onClose: (File) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        tabs.forEach { f ->
+            val isActive = f == active
+            Surface(
+                onClick = { onSelect(f) },
+                shape = MaterialTheme.shapes.small,
+                color = if (isActive) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Row(
+                    Modifier.padding(start = 10.dp, end = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isActive && dirty) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(StatusAmber))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        f.name,
+                        modifier = Modifier.widthIn(max = 140.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    IconButton(onClick = { onClose(f) }, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = "Close ${f.name}",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun EditorScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val file = vm.openFile
@@ -529,12 +692,23 @@ fun EditorScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         // Re-read the latest text when this tab is re-entered so unsaved edits survive tab switches
         val initial = remember(file, vm.fileText) { vm.editorText }
         Column(modifier.fillMaxSize()) {
+            if (vm.tabs.size > 1) {
+                EditorTabs(
+                    tabs = vm.tabs,
+                    active = file,
+                    dirty = vm.dirty,
+                    onSelect = { if (it != file) vm.open(it) },
+                    onClose = { vm.closeTab(it) }
+                )
+            }
             EditorHeader(name = file.name, dirty = vm.dirty)
             CodeEditor(
                 file = file,
                 text = initial,
                 onChange = { vm.onEditorChanged(it) },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                jumpToLine = vm.jumpLine,
+                onJumpConsumed = { vm.consumeJump() }
             )
         }
     }
@@ -549,11 +723,23 @@ private fun changeColor(kind: String): Color = when (kind) {
     else -> StatusBlue
 }
 
+/** One changed file: tap for its diff, the +/- button stages or unstages it, the menu has the rest. */
 @Composable
-private fun ChangeRow(c: FileChange) {
+private fun ChangeRow(
+    c: FileChange,
+    onDiff: () -> Unit,
+    onToggleStage: () -> Unit,
+    onDiscard: () -> Unit,
+    onResolve: () -> Unit
+) {
+    var menu by remember { mutableStateOf(false) }
     val color = changeColor(c.kind)
+    val conflict = c.kind == "Conflict"
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = if (conflict) onResolve else onDiff)
+            .padding(start = 14.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(shape = MaterialTheme.shapes.extraSmall, color = color.copy(alpha = 0.14f)) {
@@ -569,10 +755,67 @@ private fun ChangeRow(c: FileChange) {
         Spacer(Modifier.width(12.dp))
         Text(
             c.path,
+            modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (!conflict) {
+            IconButton(onClick = onToggleStage) {
+                Icon(
+                    if (c.staged) Icons.Outlined.Remove else Icons.Outlined.Add,
+                    contentDescription = if (c.staged) "Unstage" else "Stage",
+                    tint = if (c.staged) StatusAmber else StatusGreen
+                )
+            }
+        }
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(
+                    Icons.Outlined.MoreVert,
+                    contentDescription = "More",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (menu) {
+                DropdownMenu(expanded = true, onDismissRequest = { menu = false }) {
+                    if (conflict) {
+                        DropdownMenuItem(
+                            text = { Text("Resolve conflicts") },
+                            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                            onClick = { menu = false; onResolve() }
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text("View diff") },
+                            leadingIcon = { Icon(Icons.Outlined.Code, contentDescription = null) },
+                            onClick = { menu = false; onDiff() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (c.staged) "Unstage" else "Stage") },
+                            leadingIcon = {
+                                Icon(
+                                    if (c.staged) Icons.Outlined.Remove else Icons.Outlined.Add,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = { menu = false; onToggleStage() }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Discard changes") },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = { menu = false; onDiscard() }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -587,8 +830,27 @@ fun GitContent(
     onBranches: () -> Unit,
     modifier: Modifier = Modifier,
     formatTime: (Long) -> String = { it.toString() },
-    onCommitPush: () -> Unit = {}
+    onCommitPush: () -> Unit = {},
+    onDiff: (FileChange) -> Unit = {},
+    onStage: (FileChange) -> Unit = {},
+    onUnstage: (FileChange) -> Unit = {},
+    onDiscard: (FileChange) -> Unit = {},
+    onResolve: (FileChange) -> Unit = {},
+    onStageAll: () -> Unit = {},
+    onUnstageAll: () -> Unit = {},
+    onCommit: (CommitInfo) -> Unit = {}
 ) {
+    val staged = info.changes.filter { it.staged }
+    val unstaged = info.changes.filter { !it.staged }
+    val changeRow: @Composable (FileChange) -> Unit = { c ->
+        ChangeRow(
+            c = c,
+            onDiff = { onDiff(c) },
+            onToggleStage = { if (c.staged) onUnstage(c) else onStage(c) },
+            onDiscard = { onDiscard(c) },
+            onResolve = { onResolve(c) }
+        )
+    }
     LazyColumn(
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
@@ -663,7 +925,42 @@ fun GitContent(
             }
         }
 
-        item { SectionTitle("Changes", count = info.changes.size, modifier = Modifier.padding(start = 4.dp, top = 4.dp)) }
+        if (staged.isNotEmpty()) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionTitle("Staged", count = staged.size)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onUnstageAll) { Text("Unstage all") }
+                }
+            }
+            item {
+                SoftCard(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    for (i in staged.indices) {
+                        if (i > 0) Divider1()
+                        changeRow(staged[i])
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionTitle("Changes", count = unstaged.size)
+                Spacer(Modifier.weight(1f))
+                if (unstaged.any { it.kind != "Conflict" }) {
+                    TextButton(onClick = onStageAll) { Text("Stage all") }
+                }
+            }
+        }
         item {
             SoftCard(
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -679,9 +976,17 @@ fun GitContent(
                         Text("Working tree clean", style = MaterialTheme.typography.bodyMedium)
                     }
                 } else {
-                    for (i in info.changes.indices) {
+                    if (unstaged.isEmpty()) {
+                        Text(
+                            "Everything is staged",
+                            modifier = Modifier.padding(16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    for (i in unstaged.indices) {
                         if (i > 0) Divider1()
-                        ChangeRow(info.changes[i])
+                        changeRow(unstaged[i])
                     }
                     Button(
                         onClick = onCommitPush,
@@ -690,7 +995,7 @@ fun GitContent(
                     ) {
                         Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Commit & Push to GitHub")
+                        Text(if (staged.isNotEmpty()) "Commit staged & Push" else "Commit all & Push")
                     }
                 }
             }
@@ -714,7 +1019,10 @@ fun GitContent(
                         val c = info.commits[i]
                         if (i > 0) Divider1()
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onCommit(c) }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -761,6 +1069,7 @@ fun GitScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val info = vm.gitInfo
     var showBranches by remember { mutableStateOf(false) }
     var showCommitPush by remember { mutableStateOf(false) }
+    var discardTarget by remember { mutableStateOf<FileChange?>(null) }
 
     when {
         repo == null -> EmptyState(
@@ -788,8 +1097,36 @@ fun GitScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 onBranches = { showBranches = true },
                 modifier = modifier,
                 formatTime = { fmt.format(Date(it)) },
-                onCommitPush = { showCommitPush = true }
+                onCommitPush = { showCommitPush = true },
+                onDiff = { vm.showDiff(it) },
+                onStage = { vm.stage(it.path) },
+                onUnstage = { vm.unstage(it.path) },
+                onDiscard = { discardTarget = it },
+                onResolve = { vm.openConflict(it.path) },
+                onStageAll = { vm.stageAll() },
+                onUnstageAll = { vm.unstageAll() },
+                onCommit = { vm.showCommit(it) }
             )
+
+            discardTarget?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { discardTarget = null },
+                    title = { Text("Discard changes?") },
+                    text = {
+                        Text(
+                            if (target.kind == "New") "${target.path} is a new file and will be deleted. This cannot be undone."
+                            else "Your edits to ${target.path} will be lost. This cannot be undone."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            vm.discard(target)
+                            discardTarget = null
+                        }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = { TextButton(onClick = { discardTarget = null }) { Text("Cancel") } }
+                )
+            }
 
             if (showCommitPush) {
                 InputDialog(
