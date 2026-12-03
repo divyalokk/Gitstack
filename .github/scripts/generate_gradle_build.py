@@ -23,6 +23,12 @@ KOTLIN_VERSION = "2.3.21"
 # Bare names used by CodeAssist that need a Maven group.
 BARE_COORDINATES = {
     "kotlin-stdlib": "org.jetbrains.kotlin:kotlin-stdlib",
+    # module.toml lists BiVeS-statsgenerator only because it pulls in JGit 3.7.0
+    # (which GitManager.kt imports) transitively. On a Gradle runner that drags in
+    # clashing duplicates (commons-logging vs jcl-over-slf4j, log4j, junit, xerces)
+    # and fails the duplicate-class check, so depend on JGit directly instead.
+    "de.uni-rostock.sbi:BiVeS-statsgenerator:0.6.1":
+        "org.eclipse.jgit:org.eclipse.jgit:3.7.0.201502260915-r",
 }
 
 
@@ -163,6 +169,7 @@ android {{
                 "META-INF/INDEX.LIST",
                 "META-INF/LICENSE*",
                 "META-INF/NOTICE*",
+                "META-INF/ECLIPSE_*",
             )
         }}
     }}
