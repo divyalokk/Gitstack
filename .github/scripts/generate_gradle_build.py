@@ -20,6 +20,11 @@ from pathlib import Path
 AGP_VERSION = "8.13.2"
 KOTLIN_VERSION = "2.3.21"
 
+# lifecycle-*-compose 2.11.x needs AGP 9.1+ and compileSdk 37, which fails the AAR metadata
+# check on AGP 8.13 / compileSdk 36. The app only uses viewModel(), AndroidViewModel and
+# viewModelScope, so CI builds those two artifacts at the last release that AGP 8.13 accepts.
+LIFECYCLE_COMPOSE_VERSION = "2.10.0"
+
 # Bare names used by CodeAssist that need a Maven group.
 BARE_COORDINATES = {
     "kotlin-stdlib": "org.jetbrains.kotlin:kotlin-stdlib",
@@ -183,6 +188,17 @@ android {{
 kotlin {{
     compilerOptions {{
         jvmTarget.set(JvmTarget.JVM_11)
+    }}
+}}
+
+configurations.all {{
+    resolutionStrategy.eachDependency {{
+        if (requested.group == "androidx.lifecycle" &&
+            (requested.name.startsWith("lifecycle-runtime-compose") ||
+                requested.name.startsWith("lifecycle-viewmodel-compose"))
+        ) {{
+            useVersion({kts_str(LIFECYCLE_COMPOSE_VERSION)})
+        }}
     }}
 }}
 
