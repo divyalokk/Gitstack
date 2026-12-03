@@ -1,10 +1,13 @@
 name: Release (signed APK)
 
-# Publishes a GitHub Release with a signed APK whenever a version tag is pushed:
-#   git tag v1.0.0 && git push origin v1.0.0
+# Publishes a GitHub Release with a signed release APK:
+#   - on every push to main (auto version v1.0.<run number>), or
+#   - when a version tag is pushed:  git tag v1.0.0 && git push origin v1.0.0
 # It can also be started by hand from the Actions tab.
 on:
   push:
+    branches:
+      - main
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
   workflow_dispatch:
@@ -33,9 +36,21 @@ jobs:
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
+          if [ -z "$INPUT_TAG" ] && [ "$REF_TYPE" = "branch" ]; then
+            # Push to main: auto version. versionCode = 1000 + run number (always increasing).
+            TAG="v1.0.${RUN_NUMBER}"
+            {
+              echo "tag=$TAG"
+              echo "name=${TAG#v}"
+              echo "code=$((1000 + RUN_NUMBER))"
+              echo "prerelease=false"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           TAG="${INPUT_TAG:-$REF_NAME}"
           if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.]+)?$ ]]; then
             echo "::error::Tag '$TAG' is not a valid version. Use the form v1.2.3 or v1.2.3-beta.1"
