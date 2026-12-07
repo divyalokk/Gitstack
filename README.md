@@ -1,6 +1,8 @@
 <div align="center">
+
 ![Banner](assets/banner.png)
-# Gitstack
+
+## Gitstack
 
 **A native Git client and code editor for Android.**
 Clone, edit, commit and push GitHub repositories straight from your phone.
