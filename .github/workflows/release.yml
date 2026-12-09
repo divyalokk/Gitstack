@@ -3,12 +3,14 @@ name: Release (signed APK)
 # Publishes a GitHub Release with a signed release APK.
 # The release version is ALWAYS the versionName in app/module.toml (e.g. "1.2.0" -> tag v1.2.0).
 # To ship a new version: bump versionName in app/module.toml, push to main.
-# Runs on every push to main, or by hand from the Actions tab.
+# Runs only when something inside the app/ folder changes on main, or by hand from the Actions tab.
 # If the tag for that versionName already exists, its release is rebuilt and the APK replaced.
 on:
   push:
     branches:
       - main
+    paths:
+      - "app/**"
   workflow_dispatch:
 
 permissions:
