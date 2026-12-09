@@ -4,6 +4,8 @@ name: Release (signed APK)
 # The release version is ALWAYS the versionName in app/module.toml (e.g. "1.2.0" -> tag v1.2.0).
 # To ship a new version: bump versionName in app/module.toml, push to main.
 # Runs only when something inside the app/ folder changes on main, or by hand from the Actions tab.
+# Release notes: the "## <versionName>" section of CHANGELOG.md is used; if it is missing,
+# GitHub's automatic notes (from commits and pull requests) are used instead.
 # If the tag for that versionName already exists, its release is rebuilt and the APK replaced.
 on:
   push:
@@ -137,6 +139,55 @@ jobs:
           echo "file=$OUT" >> "$GITHUB_OUTPUT"
           echo "sha=$(cut -d' ' -f1 "$OUT.sha256")" >> "$GITHUB_OUTPUT"
 
+      - name: Build release notes
+        id: notes
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+          APK_FILE: ${{ steps.apk.outputs.file }}
+          APK_SHA: ${{ steps.apk.outputs.sha }}
+        run: |
+          python3 -I - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          version = os.environ["VERSION"]
+          apk = os.environ["APK_FILE"]
+          sha = os.environ["APK_SHA"]
+
+          # Take the "## <version>" section out of CHANGELOG.md (also accepts "## [1.3.0]" and "## v1.3.0").
+          changes = ""
+          path = pathlib.Path("CHANGELOG.md")
+          if path.is_file():
+              pattern = re.compile(
+                  r"^##[ \t]*\[?v?" + re.escape(version) + r"(?![\w.\-])\]?[^\n]*\n(.*?)(?=^##[ \t]|\Z)",
+                  re.S | re.M,
+              )
+              m = pattern.search(path.read_text(encoding="utf-8") + "\n")
+              if m:
+                  changes = m.group(1).strip()
+          if not changes:
+              print(f"::warning::No '## {version}' section in CHANGELOG.md, so GitHub's automatic release notes are used.")
+
+          parts = []
+          if changes:
+              parts.append("## What's new\n\n" + changes + "\n")
+          parts.append(
+              "## Install\n"
+              f"1. Download **{apk}** on your Android device (8.0 / API 26 or newer), or use Settings > App update inside Gitstack.\n"
+              "2. Open it and allow installs from your browser or file manager if asked.\n\n"
+              f"**SHA-256:** `{sha}`\n\n"
+              f"Verify on a computer with `sha256sum -c {apk}.sha256`.\n"
+              "Updates install over earlier releases because every release is signed with the same key.\n"
+          )
+          if not changes:
+              parts.append("---\n")
+          pathlib.Path("RELEASE_BODY.md").write_text("\n".join(parts), encoding="utf-8")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("auto=" + ("false" if changes else "true") + "\n")
+          PY
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -144,22 +195,12 @@ jobs:
           name: Gitstack ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           prerelease: ${{ steps.version.outputs.prerelease }}
-          generate_release_notes: true
+          generate_release_notes: ${{ steps.notes.outputs.auto }}
           fail_on_unmatched_files: true
+          body_path: RELEASE_BODY.md
           files: |
             ${{ steps.apk.outputs.file }}
             ${{ steps.apk.outputs.file }}.sha256
-          body: |
-            ## Install
-            1. Download **${{ steps.apk.outputs.file }}** on your Android device (8.0 / API 26 or newer), or use Settings > App update inside Gitstack.
-            2. Open it and allow installs from your browser or file manager if asked.
-
-            **SHA-256:** `${{ steps.apk.outputs.sha }}`
-
-            Verify on a computer with `sha256sum -c ${{ steps.apk.outputs.file }}.sha256`.
-            Updates install over earlier releases because every release is signed with the same key.
-
-            ---
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
