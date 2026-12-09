@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
@@ -1242,7 +1243,11 @@ fun SettingsForm(
     modifier: Modifier = Modifier,
     scrollable: Boolean = true,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    onThemeMode: (ThemeMode) -> Unit = {}
+    onThemeMode: (ThemeMode) -> Unit = {},
+    appVersion: String = "",
+    updateStatus: UpdateStatus = UpdateStatus.Idle,
+    onCheckUpdate: () -> Unit = {},
+    onDownloadUpdate: () -> Unit = {}
 ) {
     var showToken by remember { mutableStateOf(false) }
     val scrollModifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
@@ -1334,6 +1339,32 @@ fun SettingsForm(
             Spacer(Modifier.width(8.dp))
             Text("Save settings")
         }
+
+        if (appVersion.isNotBlank()) {
+            SettingsCard("App update", Icons.Outlined.CloudDownload) {
+                UpdateSectionContent(
+                    status = updateStatus,
+                    currentVersion = appVersion,
+                    onCheck = onCheckUpdate,
+                    onDownload = onDownloadUpdate
+                )
+            }
+            SettingsCard("About", Icons.Outlined.Info) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("App version", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        appVersion,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(72.dp))
     }
 }
@@ -1356,6 +1387,10 @@ fun SettingsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         },
         modifier = modifier,
         themeMode = vm.themeMode,
-        onThemeMode = { vm.setTheme(it) }
+        onThemeMode = { vm.setTheme(it) },
+        appVersion = vm.appVersion,
+        updateStatus = vm.updateStatus,
+        onCheckUpdate = { vm.checkForUpdateNow() },
+        onDownloadUpdate = { vm.downloadUpdate() }
     )
 }

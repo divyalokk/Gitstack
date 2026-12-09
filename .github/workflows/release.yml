@@ -1,27 +1,21 @@
 name: Release (signed APK)
 
-# Publishes a GitHub Release with a signed release APK:
-#   - on every push to main (auto version v1.0.<run number>), or
-#   - when a version tag is pushed:  git tag v1.0.0 && git push origin v1.0.0
-# It can also be started by hand from the Actions tab.
+# Publishes a GitHub Release with a signed release APK.
+# The release version is ALWAYS the versionName in app/module.toml (e.g. "1.2.0" -> tag v1.2.0).
+# To ship a new version: bump versionName in app/module.toml, push to main.
+# Runs on every push to main, or by hand from the Actions tab.
+# If the tag for that versionName already exists, its release is rebuilt and the APK replaced.
 on:
   push:
     branches:
       - main
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+*"
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag to build and publish (e.g. v1.0.0). Created on the selected branch if it does not exist."
-        required: true
-        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -31,46 +25,49 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Resolve version
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version from app/module.toml
         id: version
-        env:
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-          REF_NAME: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          set -euo pipefail
-          if [ -z "$INPUT_TAG" ] && [ "$REF_TYPE" = "branch" ]; then
-            # Push to main: auto version. versionCode = 1000 + run number (always increasing).
-            TAG="v1.0.${RUN_NUMBER}"
-            {
-              echo "tag=$TAG"
-              echo "name=${TAG#v}"
-              echo "code=$((1000 + RUN_NUMBER))"
-              echo "prerelease=false"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
+          python3 -I - <<'PY'
+          import os
+          import re
+          import sys
+          import tomllib
+
+          with open("app/module.toml", "rb") as f:
+              android = tomllib.load(f)["android"]
+          name = str(android.get("versionName", "")).strip()
+          m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.]+)?", name)
+          if not m:
+              print(f"::error::versionName '{name}' in app/module.toml must look like 1.2.3 or 1.2.3-beta.1")
+              sys.exit(1)
+          major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+          if minor > 99 or patch > 99:
+              print("::error::Minor and patch must be 0-99 so versionCode stays monotonic")
+              sys.exit(1)
+          # versionCode = MAJOR*10000 + MINOR*100 + PATCH, so 1.2.3 -> 10203 (always rises with the version)
+          code = major * 10000 + minor * 100 + patch
+          prerelease = "true" if m.group(4) else "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"tag=v{name}\n")
+              out.write(f"name={name}\n")
+              out.write(f"code={code}\n")
+              out.write(f"prerelease={prerelease}\n")
+          print(f"Releasing v{name} (versionCode {code}, prerelease={prerelease})")
+          PY
+
+      - name: Note existing release
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "::notice::$TAG already exists, so its release is rebuilt and the APK replaced. Bump versionName in app/module.toml to publish a new version."
           fi
-          TAG="${INPUT_TAG:-$REF_NAME}"
-          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.]+)?$ ]]; then
-            echo "::error::Tag '$TAG' is not a valid version. Use the form v1.2.3 or v1.2.3-beta.1"
-            exit 1
-          fi
-          MAJOR="${BASH_REMATCH[1]}"; MINOR="${BASH_REMATCH[2]}"; PATCH="${BASH_REMATCH[3]}"
-          if [ "$MINOR" -gt 99 ] || [ "$PATCH" -gt 99 ]; then
-            echo "::error::Minor and patch must be 0-99 so versionCode stays monotonic"
-            exit 1
-          fi
-          # versionCode = MAJOR*10000 + MINOR*100 + PATCH, so 1.2.3 -> 10203
-          CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
-          PRERELEASE=false
-          [ -n "${BASH_REMATCH[4]}" ] && PRERELEASE=true
-          {
-            echo "tag=$TAG"
-            echo "name=${TAG#v}"
-            echo "code=$CODE"
-            echo "prerelease=$PRERELEASE"
-          } >> "$GITHUB_OUTPUT"
 
       - name: Check signing secrets
         env:
@@ -87,11 +84,6 @@ jobs:
             fi
           done
           exit $missing
-
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -157,7 +149,7 @@ jobs:
             ${{ steps.apk.outputs.file }}.sha256
           body: |
             ## Install
-            1. Download **${{ steps.apk.outputs.file }}** on your Android device (8.0 / API 26 or newer).
+            1. Download **${{ steps.apk.outputs.file }}** on your Android device (8.0 / API 26 or newer), or use Settings > App update inside Gitstack.
             2. Open it and allow installs from your browser or file manager if asked.
 
             **SHA-256:** `${{ steps.apk.outputs.sha }}`

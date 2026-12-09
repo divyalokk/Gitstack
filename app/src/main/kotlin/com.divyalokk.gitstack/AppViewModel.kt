@@ -30,6 +30,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var themeMode by mutableStateOf(settings.loadTheme())
         private set
+    /** Installed version name, shown in Settings and compared with the latest GitHub release. */
+    val appVersion: String = UpdateChecker.installedVersion(app)
+    /** Set when GitHub has a newer release; cleared when the user closes the update dialog. */
+    var updateInfo by mutableStateOf<UpdateInfo?>(null)
+        private set
+    /** Check / download / install progress, shown in Settings > App update and in the update dialog. */
+    var updateStatus by mutableStateOf<UpdateStatus>(UpdateStatus.Idle)
+        private set
     /** Image currently shown in the viewer (tapped from the file list). */
     var imageFile by mutableStateOf<File?>(null)
         private set
@@ -91,6 +99,62 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         reloadRepos()
         val last = state.getString("last", null)
         (repos.firstOrNull { it.name == last } ?: repos.firstOrNull())?.let { selectRepo(it) }
+        checkForUpdate()
+    }
+
+    /** One silent check per app start (the ViewModel survives rotation, so this does not repeat). */
+    private fun checkForUpdate() {
+        viewModelScope.launch {
+            // An APK downloaded before this start is either installed now or stale; drop it.
+            withContext(Dispatchers.IO) { UpdateInstaller.cleanup(getApplication()) }
+            val latest = withContext(Dispatchers.IO) { UpdateChecker.fetchLatest() }
+            if (latest != null && UpdateChecker.isNewer(latest.version, appVersion)) {
+                updateInfo = latest
+                // Do not overwrite a manual check or download the user already started.
+                if (updateStatus is UpdateStatus.Idle) updateStatus = UpdateStatus.Available(latest)
+            }
+        }
+    }
+
+    /** "Check for updates" button in Settings. */
+    fun checkForUpdateNow() {
+        if (updateStatus is UpdateStatus.Checking || updateStatus is UpdateStatus.Downloading) return
+        updateStatus = UpdateStatus.Checking
+        viewModelScope.launch {
+            val latest = withContext(Dispatchers.IO) { UpdateChecker.fetchLatest() }
+            updateStatus = when {
+                latest == null -> UpdateStatus.Failed("Couldn't reach GitHub. Check your connection and try again.")
+                UpdateChecker.isNewer(latest.version, appVersion) -> UpdateStatus.Available(latest)
+                else -> UpdateStatus.UpToDate
+            }
+        }
+    }
+
+    /** Downloads the APK of the offered release; the status moves on to Ready (then the UI offers Install) or Failed. */
+    fun downloadUpdate() {
+        val info = when (val s = updateStatus) {
+            is UpdateStatus.Available -> s.info
+            is UpdateStatus.Failed -> s.info
+            else -> null
+        } ?: return
+        updateStatus = UpdateStatus.Downloading(info, 0L, info.apkSize)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    UpdateInstaller.download(getApplication(), info) { done, total ->
+                        updateStatus = UpdateStatus.Downloading(info, done, total)
+                    }
+                }
+            }
+            updateStatus = result.fold(
+                onSuccess = { UpdateStatus.Ready(info, it) },
+                onFailure = { UpdateStatus.Failed(it.message ?: "Download failed.", info) }
+            )
+        }
+    }
+
+    fun dismissUpdate() {
+        updateInfo = null
     }
 
     // ---------- UI helpers ----------
