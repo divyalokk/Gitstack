@@ -13,7 +13,7 @@ Clone, edit, commit and push GitHub repositories straight from your phone.
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 
-[Download](https://github.com/divyalokk/Gitstack/releases/latest) · [Features](#features) · [Getting started](#getting-started) · [Building](#building-from-source) · [Releasing](#releasing)
+[Download](https://github.com/divyalokk/Gitstack/releases/latest) · [Features](#features) · [Getting started](#getting-started) · [Building](#building-from-source) · [Releasing](#releasing) · [Telegram](https://t.me/gitstac)
 
 </div>
 
