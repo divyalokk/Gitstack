@@ -12,6 +12,9 @@ Clone, edit, commit and push GitHub repositories straight from your phone.
 [![License: MIT](https://img.shields.io/github/license/divyalokk/Gitstack?style=for-the-badge)](LICENSE)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
+[![Release (signed APK)](https://github.com/divyalokk/Gitstack/actions/workflows/release.yml/badge.svg)](https://github.com/divyalokk/Gitstack/actions/workflows/release.yml)
+[![Telegram Group](https://img.shields.io/badge/Telegram-Join%20Group-blue?logo=telegram)](https://t.me/gitstac)
+
 
 [Download](https://github.com/divyalokk/Gitstack/releases/latest) · [Features](#features) · [Getting started](#getting-started) · [Building](#building-from-source) · [Releasing](#releasing) · [Telegram](https://t.me/gitstac)
 
@@ -19,6 +22,9 @@ Clone, edit, commit and push GitHub repositories straight from your phone.
 
 ---
 
+## Join Our Telegram Community
+
+[![Join Telegram](https://img.shields.io/badge/Join-Telegram-blue?style=for-the-badge&logo=telegram)](https://t.me/gitstac)
 ## Overview
 
 Gitstack puts the everyday Git workflow on your phone. Clone a repository, browse and edit its files in a built-in code editor, review what changed, then commit and push to GitHub, with no computer needed. The interface is built entirely with Jetpack Compose and Material 3, and Git operations run on-device through [JGit](https://www.eclipse.org/jgit/).
