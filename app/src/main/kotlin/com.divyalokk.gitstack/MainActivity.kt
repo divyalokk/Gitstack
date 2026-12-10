@@ -401,6 +401,16 @@ fun Home(vm: AppViewModel = viewModel()) {
         }
     }
 
+    vm.updateInfo?.let { u ->
+        UpdateDialog(
+            info = u,
+            status = vm.updateStatus,
+            currentVersion = vm.appVersion,
+            onDownload = { vm.downloadUpdate() },
+            onDismiss = { vm.dismissUpdate() }
+        )
+    }
+
     vm.imageFile?.let { img ->
         ImageViewerDialog(file = img, onClose = { vm.closeImage() })
     }

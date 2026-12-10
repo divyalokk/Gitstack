@@ -1,51 +1,159 @@
-<!DOCTYPE html><html lang="en">
+<!DOCTYPE html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My GitHub Website</title><style>
-    body {
-        margin: 0;
-        font-family: Arial, sans-serif;
-        background: #0d1117;
-        color: white;
-        text-align: center;
-    }
+    <title>About | GitStack</title>
+    <style>
+        :root {
+            --background: #0d1117;
+            --surface: #161b22;
+            --border: #30363d;
+            --text: #f0f6fc;
+            --muted: #c9d1d9;
+            --accent: #58a6ff;
+            --green: #238636;
+        }
 
-    .container {
-        padding: 80px 20px;
-    }
+        * {
+            box-sizing: border-box;
+        }
 
-    h1 {
-        color: #58a6ff;
-        font-size: 40px;
-    }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+            background: var(--background);
+            color: var(--text);
+        }
 
-    p {
-        color: #c9d1d9;
-        font-size: 18px;
-    }
+        nav {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 24px 20px;
+            border-bottom: 1px solid var(--border);
+        }
 
-    a {
-        display: inline-block;
-        margin-top: 20px;
-        padding: 12px 25px;
-        background: #238636;
-        color: white;
-        text-decoration: none;
-        border-radius: 8px;
-    }
-</style>
+        .brand {
+            color: var(--text);
+            font-size: 20px;
+            font-weight: 700;
+            text-decoration: none;
+        }
 
-</head><body>
-    <div class="container">
-        <h1>Hello, I'm Divyalok!</h1>    <p>Welcome to my GitHub portfolio.</p>
+        .nav-link {
+            margin: 0;
+            padding: 8px 12px;
+            background: transparent;
+            color: var(--accent);
+        }
 
-    <p>I am learning Android Development and Jetpack Compose.</p>
+        main {
+            max-width: 720px;
+            margin: 0 auto;
+            padding: 72px 20px;
+        }
 
-    <a href="https://github.com/divyalokk" target="_blank">
-    Visit My GitHub
-    </a>
-</div>
+        .eyebrow {
+            color: var(--accent);
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+        }
 
+        h1 {
+            margin: 12px 0 24px;
+            font-size: clamp(40px, 8vw, 64px);
+            line-height: 1.05;
+        }
+
+        p {
+            color: var(--muted);
+            font-size: 18px;
+            line-height: 1.7;
+        }
+
+        .card {
+            margin: 32px 0;
+            padding: 24px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+        }
+
+        .card h2 {
+            margin-top: 0;
+            font-size: 20px;
+        }
+
+        .skills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 16px 0 0;
+        }
+
+        .skill {
+            padding: 7px 12px;
+            color: var(--text);
+            background: #21262d;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            font-size: 14px;
+        }
+
+        a {
+            display: inline-block;
+            margin-top: 20px;
+            padding: 12px 25px;
+            background: var(--green);
+            color: white;
+            text-decoration: none;
+            border-radius: 8px;
+            font-weight: 600;
+        }
+
+        a:hover {
+            background: #2ea043;
+        }
+    </style>
+</head>
+<body>
+    <nav>
+        <a class="brand" href="index.html">GitStack</a>
+        <a class="nav-link" href="https://github.com/divyalokk" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+
+    <main>
+        <div class="eyebrow">About GitStack</div>
+        <h1>Building with curiosity.</h1>
+
+        <p>
+            Hi, I'm Divyalok — an Android development learner focused on creating
+            clear, useful, and thoughtful applications.
+        </p>
+
+        <div class="card">
+            <h2>My focus</h2>
+            <p>
+                I use GitStack to document my learning journey, explore new ideas,
+                and share projects as I grow as a developer.
+            </p>
+            <div class="skills" aria-label="Skills">
+                <span class="skill">Android Development</span>
+                <span class="skill">Kotlin</span>
+                <span class="skill">Jetpack Compose</span>
+                <span class="skill">GitHub</span>
+            </div>
+        </div>
+
+        <a href="https://github.com/divyalokk" target="_blank" rel="noopener noreferrer">
+            Visit My GitHub
+        </a>
+    </main>
 </body>
 </html>
