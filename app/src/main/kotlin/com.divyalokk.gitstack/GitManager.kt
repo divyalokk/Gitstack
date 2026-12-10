@@ -17,6 +17,7 @@ import org.eclipse.jgit.treewalk.EmptyTreeIterator
 import org.eclipse.jgit.treewalk.filter.PathFilter
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 
 /** [staged] is true when the change is already in the index (will be part of the next commit). */
 data class FileChange(val path: String, val kind: String, val staged: Boolean = false)
@@ -44,6 +45,30 @@ private inline fun <T> Git.use(block: (Git) -> T): T {
 }
 
 private const val MAX_DIFF_CHARS = 400_000
+
+/** Stops JGit output once the UI-sized diff limit is reached, avoiding large in-memory diffs. */
+private class CappedOutputStream(private val limit: Int) : OutputStream() {
+    private val bytes = ByteArrayOutputStream(limit)
+    var truncated = false
+        private set
+
+    override fun write(b: Int) {
+        if (bytes.size() >= limit) truncated = true
+        else bytes.write(b)
+    }
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        val remaining = limit - bytes.size()
+        if (remaining <= 0) {
+            truncated = true
+            return
+        }
+        if (len > remaining) truncated = true
+        bytes.write(b, off, minOf(len, remaining))
+    }
+
+    fun toUtf8Text(): String = runCatching { bytes.toString("UTF-8") }.getOrDefault("")
+}
 
 /** Thin wrapper over JGit. Every function is blocking: call from Dispatchers.IO. */
 class GitManager {
@@ -87,7 +112,6 @@ class GitManager {
             st.missing.filter { it !in conflicts }.forEach { add(FileChange(it, "Deleted")) }
         }
 
-        // log() throws on a repo with no commits yet
         val commits = try {
             git.log().setMaxCount(30).call().map {
                 CommitInfo(
@@ -105,13 +129,11 @@ class GitManager {
         GitInfo(branch, branches, changes, commits)
     }
 
-    // ---------- staging ----------
-
     fun stage(dir: File, paths: List<String>) {
         Git.open(dir).use { git ->
             paths.forEach { p ->
                 if (File(dir, p).exists()) git.add().addFilepattern(p).call()
-                else git.rm().addFilepattern(p).call() // file was deleted: stage the deletion
+                else git.rm().addFilepattern(p).call()
             }
         }
     }
@@ -140,7 +162,6 @@ class GitManager {
         }
     }
 
-    /** Throws the local edits of one file away. Untracked files are deleted. */
     fun discard(dir: File, change: FileChange) {
         Git.open(dir).use { git ->
             val p = change.path
@@ -159,8 +180,6 @@ class GitManager {
         }
     }
 
-    // ---------- diffs ----------
-
     private fun newFileDiff(path: String, f: File): String {
         if (!f.isFile) return "File not found"
         if (f.length() > 500_000) return "New file is too large to preview"
@@ -174,14 +193,13 @@ class GitManager {
             append("+++ b/$path\n")
             append("@@ -0,0 +1,${lines.size} @@\n")
             lines.forEach { append('+').append(it).append('\n') }
-        }
+        }.take(MAX_DIFF_CHARS)
     }
 
-    /** Unified diff of one changed file: index vs HEAD when staged, working tree vs index otherwise. */
     fun diffFile(dir: File, change: FileChange): String = Git.open(dir).use { git ->
         val p = change.path
         if (change.kind == "New") return@use newFileDiff(p, File(dir, p))
-        val out = ByteArrayOutputStream()
+        val out = CappedOutputStream(MAX_DIFF_CHARS)
         try {
             git.diff()
                 .setOutputStream(out)
@@ -189,20 +207,19 @@ class GitManager {
                 .setCached(change.staged)
                 .call()
         } catch (e: Exception) {
-            // No HEAD yet: every staged file is brand new
             if (change.kind == "Added") return@use newFileDiff(p, File(dir, p))
             throw e
         }
-        val s = out.toString("UTF-8")
-        if (s.isBlank()) "No textual changes" else s.take(MAX_DIFF_CHARS)
+        val s = out.toUtf8Text()
+        val suffix = if (out.truncated) "\n…diff truncated…" else ""
+        if (s.isBlank()) "No textual changes" else s + suffix
     }
 
-    /** Unified diff of everything a commit changed (against its first parent). */
     fun commitDiff(dir: File, id: String): String = Git.open(dir).use { git ->
         val repo = git.repository
         val walk = RevWalk(repo)
         val reader = repo.newObjectReader()
-        val out = ByteArrayOutputStream()
+        val out = CappedOutputStream(MAX_DIFF_CHARS)
         val df = DiffFormatter(out)
         try {
             val commit = walk.parseCommit(repo.resolve(id))
@@ -219,16 +236,11 @@ class GitManager {
             reader.release()
             walk.release()
         }
-        val s = out.toString("UTF-8")
-        if (s.isBlank()) "No file changes in this commit" else s.take(MAX_DIFF_CHARS)
+        val s = out.toUtf8Text()
+        val suffix = if (out.truncated) "\n…diff truncated…" else ""
+        if (s.isBlank()) "No file changes in this commit" else s + suffix
     }
 
-    // ---------- commit / sync ----------
-
-    /**
-     * Commits. With [onlyStaged] just what is already in the index is committed, otherwise everything
-     * (including deletions) is staged first. Returns false if there was nothing to commit.
-     */
     fun commit(dir: File, message: String, c: GitCredentials, onlyStaged: Boolean = false): Boolean =
         Git.open(dir).use { git ->
             if (git.status().call().conflicting.isNotEmpty()) {
@@ -250,7 +262,6 @@ class GitManager {
             true
         }
 
-    /** Pushes the current branch to origin and returns a message describing what really happened. */
     fun push(dir: File, c: GitCredentials): String = Git.open(dir).use { git ->
         if (git.repository.config.getString("remote", "origin", "url").isNullOrBlank()) {
             error("No remote 'origin'. Clone the repository from GitHub, or add a remote first.")
