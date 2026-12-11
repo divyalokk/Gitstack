@@ -18,6 +18,7 @@ import org.eclipse.jgit.treewalk.filter.PathFilter
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.net.URI
 
 /** [staged] is true when the change is already in the index (will be part of the next commit). */
 data class FileChange(val path: String, val kind: String, val staged: Boolean = false)
@@ -73,6 +74,16 @@ private class CappedOutputStream(private val limit: Int) : OutputStream() {
 /** Thin wrapper over JGit. Every function is blocking: call from Dispatchers.IO. */
 class GitManager {
 
+    companion object {
+        fun isGitHubHttpsUrl(url: String): Boolean {
+            val uri = runCatching { URI(url) }.getOrNull() ?: return false
+            return uri.scheme.equals("https", ignoreCase = true) &&
+                uri.host?.equals("github.com", ignoreCase = true) == true &&
+                uri.userInfo == null &&
+                (uri.port == -1 || uri.port == 443)
+        }
+    }
+
     private fun provider(c: GitCredentials): CredentialsProvider? =
         if (c.token.isBlank()) null
         else UsernamePasswordCredentialsProvider(c.username.ifBlank { "x-access-token" }, c.token)
@@ -83,6 +94,7 @@ class GitManager {
     }
 
     fun clone(url: String, dir: File, c: GitCredentials) {
+        if (!isGitHubHttpsUrl(url)) error("Only HTTPS repositories hosted on github.com are allowed.")
         Git.cloneRepository()
             .setURI(url)
             .setDirectory(dir)
@@ -263,8 +275,12 @@ class GitManager {
         }
 
     fun push(dir: File, c: GitCredentials): String = Git.open(dir).use { git ->
-        if (git.repository.config.getString("remote", "origin", "url").isNullOrBlank()) {
+        val remoteUrl = git.repository.config.getString("remote", "origin", "url")
+        if (remoteUrl.isNullOrBlank()) {
             error("No remote 'origin'. Clone the repository from GitHub, or add a remote first.")
+        }
+        if (!isGitHubHttpsUrl(remoteUrl)) {
+            error("Credentials are only sent to HTTPS repositories hosted on github.com.")
         }
         val branch = git.repository.branch
         if (git.repository.resolve("HEAD") == null) error("Nothing to push yet. Commit your changes first.")
@@ -297,7 +313,9 @@ class GitManager {
     }
 
     fun pull(dir: File, c: GitCredentials): String = Git.open(dir).use { git ->
-        val r = git.pull().setCredentialsProvider(provider(c)).call()
+        val remoteUrl = git.repository.config.getString("remote", "origin", "url")
+        val credentialsProvider = if (remoteUrl != null && isGitHubHttpsUrl(remoteUrl)) provider(c) else null
+        val r = git.pull().setCredentialsProvider(credentialsProvider).call()
         if (r.isSuccessful) "Pull complete" else "Pull finished with conflicts. Open the Git tab to resolve them."
     }
 
