@@ -7,10 +7,10 @@ that section into the GitHub release notes. If the section is missing, GitHub's
 automatic notes (from commits and pull requests) are used instead.
 -->
 
+## 1.3.3
+
+- Security improve 
+
 ## 1.3.2
 
 - Bug Fix
-
-## 1.3.0
-
-- telegram group added
