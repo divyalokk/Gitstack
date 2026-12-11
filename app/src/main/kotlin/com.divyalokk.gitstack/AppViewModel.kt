@@ -284,8 +284,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cloneRepo(url: String) {
         val clean = url.trim()
-        if (!clean.startsWith("https://")) {
-            message = "Use an HTTPS URL (https://github.com/user/repo.git)"
+        if (!GitManager.isGitHubHttpsUrl(clean)) {
+            message = "Use a GitHub HTTPS URL (https://github.com/user/repo.git)"
             return
         }
         val name = clean.removeSuffix("/").removeSuffix(".git").substringAfterLast('/')
