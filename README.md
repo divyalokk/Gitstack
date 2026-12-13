@@ -1,6 +1,7 @@
+![Banner](assets/banner.png)
+
 <div align="center">
 
-![Banner](assets/banner.png)
 
 ## Gitstack
 
