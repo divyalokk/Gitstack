@@ -1,6 +1,8 @@
 package com.divyalokk.gitstack
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -471,6 +473,46 @@ button {
         if (f.exists()) { message = "Already exists"; return }
         if (!f.mkdirs()) message = "Could not create folder"
         refreshEntries()
+    }
+
+    /** Copies files/images picked from the device into the folder currently shown in the file list. */
+    fun importFiles(uris: List<Uri>) {
+        val dir = currentDir
+        if (dir == null) { message = "Open a repository first"; return }
+        if (uris.isEmpty()) return
+        val resolver = getApplication<Application>().contentResolver
+        viewModelScope.launch {
+            val count = withContext(Dispatchers.IO) {
+                var done = 0
+                for (uri in uris) {
+                    try {
+                        var name: String? = null
+                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) name = c.getString(0)
+                        }
+                        var n = (name ?: uri.lastPathSegment ?: "imported_file")
+                            .substringAfterLast('/').substringAfterLast('\\').trim()
+                        if (!validName(n)) n = "imported_file"
+                        // Never overwrite: add " (1)", " (2)" ... before the extension.
+                        var target = File(dir, n)
+                        var i = 1
+                        val base = target.nameWithoutExtension
+                        val ext = target.extension.let { if (it.isEmpty()) "" else ".$it" }
+                        while (target.exists()) { target = File(dir, "$base ($i)$ext"); i++ }
+                        val input = resolver.openInputStream(uri) ?: continue
+                        input.use { ins -> target.outputStream().use { out -> ins.copyTo(out) } }
+                        done++
+                    } catch (e: Exception) {
+                        // skip this file, keep importing the rest
+                    }
+                }
+                done
+            }
+            refreshEntries()
+            refreshGit()
+            message = if (count == 0) "Nothing imported"
+            else if (count == 1) "Imported 1 file" else "Imported $count files"
+        }
     }
 
     fun deleteEntry(file: File) {

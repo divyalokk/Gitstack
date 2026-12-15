@@ -90,6 +90,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1230,6 +1231,29 @@ private fun SettingsCard(title: String, icon: ImageVector, content: @Composable 
     }
 }
 
+/** Category heading that groups the settings cards below it. */
+@Composable
+private fun SettingsSectionHeader(title: String, subtitle: String, first: Boolean = false) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, top = if (first) 0.dp else 12.dp, bottom = 0.dp)
+    ) {
+        Text(
+            title.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 @Composable
 fun SettingsForm(
     user: String,
@@ -1259,6 +1283,7 @@ fun SettingsForm(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        SettingsSectionHeader("General", "How the app looks", first = true)
         SettingsCard("Appearance", Icons.Outlined.Palette) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.values().forEach { mode ->
@@ -1277,6 +1302,7 @@ fun SettingsForm(
             )
         }
 
+        SettingsSectionHeader("Git account", "Sign-in and commit identity")
         SettingsCard("GitHub access", Icons.Outlined.Lock) {
             OutlinedTextField(
                 value = user,
@@ -1342,6 +1368,7 @@ fun SettingsForm(
         }
 
         if (appVersion.isNotBlank()) {
+            SettingsSectionHeader("App", "Updates and information")
             SettingsCard("App update", Icons.Outlined.CloudDownload) {
                 UpdateSectionContent(
                     status = updateStatus,

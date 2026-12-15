@@ -7,10 +7,11 @@ that section into the GitHub release notes. If the section is missing, GitHub's
 automatic notes (from commits and pull requests) are used instead.
 -->
 
+## 1.3.4
+
+- added images and file import from device 
+- restyle setting tab with categories 
+
 ## 1.3.3
 
-- Security improve 
-
-## 1.3.2
-
-- Bug Fix
+- Security improve

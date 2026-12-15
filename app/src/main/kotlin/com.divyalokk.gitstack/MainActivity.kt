@@ -4,7 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
@@ -263,6 +266,10 @@ fun Home(vm: AppViewModel = viewModel()) {
     var input by remember { mutableStateOf<InputKind?>(null) }
     var repoMenu by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    // System picker: any file or image from the device, several at once.
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> vm.importFiles(uris) }
 
     fun goTo(index: Int) {
         if (index != pagerState.targetPage) scope.launch { pagerState.animateScrollToPage(index) }
@@ -453,6 +460,9 @@ fun Home(vm: AppViewModel = viewModel()) {
                     }
                     AddAction(Icons.Outlined.CreateNewFolder, "New folder") {
                         showAdd = false; input = InputKind.NEW_FOLDER
+                    }
+                    AddAction(Icons.Outlined.FileUpload, "Import file or image") {
+                        showAdd = false; importLauncher.launch(arrayOf("*/*"))
                     }
                 }
                 AddAction(Icons.Outlined.CloudDownload, "Clone repository") {
