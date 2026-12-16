@@ -60,6 +60,16 @@ Gitstack puts the everyday Git workflow on your phone. Clone a repository, brows
 - Commit author name and email
 - System, Light and Dark themes
 
+##  Screenshot 
+
+<div align="center">
+  <img src="assets/1.jpg" width="25%">
+  <img src="assets/2.jpg" width="25%"> <br>
+  <img src="assets/3.jpg" width="25%">
+  <img src="assets/4.jpg" width="25%">
+</div>
+
+</div>
 ## Getting started
 
 ### Install
