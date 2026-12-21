@@ -67,10 +67,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # 5. Set up Android SDK
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # 5. Install Android SDK platform
       - name: Install Android SDK platform
         run: |
           sdkmanager "platforms;android-${{ steps.config.outputs.compile_sdk }}" "platform-tools"
