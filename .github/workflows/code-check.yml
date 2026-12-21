@@ -70,8 +70,11 @@ jobs:
       # 5. Install Android SDK platform
       - name: Install Android SDK platform
         run: |
-          sdkmanager "platforms;android-${{ steps.config.outputs.compile_sdk }}" "platform-tools"
-          yes | sdkmanager --licenses || true
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER" && test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-${{ steps.config.outputs.compile_sdk }}" "platform-tools"
 
       # 6. Set up Gradle
       - name: Set up Gradle
